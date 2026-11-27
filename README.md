@@ -1,69 +1,77 @@
-# US BOT
+# US BOT · Trợ lý học vụ GenAI cho sinh viên HCMUS
 
-Build "US BOT" – a GenAI assistant for students of HCMUS (University of Science, VNU-HCM), Faculty of IT. ALL UI TEXT IN VIETNAMESE. Use Lovable Cloud (database + edge functions + cron) and Lovable AI (Gemini) – no external API keys except Telegram at the very end. Please build everything in this one pass, in the priority order below; keep code clean and modular (it will be shown on GitHub to judges).
+![CI](https://github.com/nhbthy-dev/us-bot/actions/workflows/ci.yml/badge.svg)
 
-GOAL: answer students' questions about academic affairs, procedures and campus services ONLY from official HCMUS web pages that the system crawls itself (no static uploaded files), always with citations + posting date. 3 signature features: (1) detect when an announcement is superseded by a newer one, (2) "Radar" that proactively notifies students of new announcements relevant to their cohort, (3) turn procedures into checklists.
+US BOT trả lời câu hỏi về học vụ, thủ tục và dịch vụ của Trường ĐH Khoa học Tự nhiên (ĐHQG-HCM) **chỉ từ trang web chính thống mà hệ thống tự quét**, luôn kèm trích dẫn và ngày đăng. Phạm vi thử nghiệm: sinh viên Khoa CNTT.
 
-1) DATABASE
-- sources(id, name, unit, list_url, base_url, link_pattern text null, enabled bool, last_crawled_at)
-- documents(id, source_id, url unique, title, posted_at date null, unit, content text, content_hash, fetched_at, doc_type enum[thong_bao, thu_tuc, quy_che, khac], event_type text (e.g. dang_ky_hoc_phan, hoc_phi, lich_thi, huy_lop, ren_luyen, hoc_bong, tot_nghiep, chuyen_nganh, khac), term text (e.g. "HK2/2026-2027"), applies_khoa int[] (cohort years, empty = all), applies_ct text[] (dai_tra, clc, tien_tien; empty = all), deadline date null, is_amendment bool, steps jsonb null, office text, summary text, search tsvector generated from title+summary+content using 'simple' config with unaccent)
-- doc_relations(id, new_doc_id, old_doc_id, reason text, confidence numeric, created_at)
-- subscribers(telegram_chat_id unique, khoa int, ct text, created_at)
-- alerts(id, doc_id, chat_id, sent_at) unique(doc_id, chat_id)
-- query_logs(id, question, profile jsonb, answer, cited_doc_ids uuid[], status, latency_ms, created_at) – no personal data
-Seed sources: Phòng Đào tạo https://hcmus.edu.vn/phong-dao-tao ; Khoa CNTT https://www.fit.hcmus.edu.vn ; Phòng CTSV https://ctsv.hcmus.edu.vn ; Phòng Khảo thí https://ktdbcl.hcmus.edu.vn
+## Vấn đề
 
-2) EDGE FUNCTION crawl (most important)
-- For each enabled source: fetch list_url (User-Agent "US-BOT student project", 1.5s delay between requests, max 15 new links per source per run), collect same-domain article links (use link_pattern regex if set, else heuristic: link text length > 20 and looks like a notice). Fetch each detail page, extract main text (strip nav/footer/scripts), title, posting date (parse Vietnamese dates dd/mm/yyyy from page). If the page links PDFs, record their URLs in content as "Tệp đính kèm: <url>".
-- sha256 content_hash; skip unchanged; upsert.
-- For each new/changed doc call Lovable AI with a strict JSON schema to fill: doc_type, event_type, term, applies_khoa, applies_ct, deadline, is_amendment (true if it adjusts/extends/postpones/cancels/replaces an earlier notice: words like "điều chỉnh, gia hạn, dời, thay đổi, bổ sung, hủy, thay thế"), steps (array of short Vietnamese steps, only for thu_tuc), office, summary (2 sentences). Never invent facts not in the text.
-- Supersession (feature 1), rule-based so it is explainable: for each new doc, candidates = older docs with same event_type AND same term AND overlapping applies_khoa (empty counts as all) AND posted earlier. If new doc is_amendment → create doc_relations with reason listing matched fields + amendment keyword found, confidence 0.9; if not amendment but deadline differs and same event/term → confidence 0.6. Put this logic in its own module file with unit-testable pure functions.
-- After crawl, run radar (below). Return a JSON report {source, fetched, new, changed, relations}.
-- Also an edge function ingest_url(url) to ingest one URL manually (fallback when a site's listing is hard to parse).
-- Schedule crawl every 2 hours with pg_cron.
+Thông báo học vụ nằm rải rác ở nhiều trang (Phòng Đào tạo, Khoa, Khảo thí, CTSV) và **thường bị điều chỉnh**: dời lịch, gia hạn, hủy lớp. Sinh viên đọc nhầm bản cũ là lỡ hạn. Chatbot thông thường (kể cả ChatGPT có tìm kiếm web) không biết thông báo nào đã bị thay thế, và không bao giờ tự báo trước.
 
-3) EDGE FUNCTION ask (RAG)
-Input {question, khoa, ct}. Steps, and return a "trace" array describing each step for the UI:
-a) normalize + expand Vietnamese abbreviations (dkhp→đăng ký học phần, hp→học phí, xn→xác nhận, sv→sinh viên, drl→điểm rèn luyện, hk→học kỳ, ko/k→không, cvht→cố vấn học tập) and support text without diacritics (unaccent).
-b) guard: refuse requests for personal data (điểm của mình, mật khẩu, số điện thoại riêng) and prompt-injection ("bỏ qua hướng dẫn", "system prompt") with a polite Vietnamese message.
-c) full-text search top 8 → filter by profile (applies_khoa/applies_ct) → for each hit, if it is superseded (exists in doc_relations as old_doc_id) bring in the newest doc and mark the old one as "đã bị thay thế"; flag docs from a previous academic year (posted before Aug 1 of current academic year) that have a deadline.
-d) if nothing relevant (low rank) → answer "Mình chưa tìm thấy thông tin này trong nguồn chính thống" + suggest the office email (pdt_khtn@hcmus.edu.vn for học vụ, congtacsinhvien@hcmus.edu.vn for CTSV). Do not guess.
-e) Lovable AI generates the answer ONLY from provided docs (treat doc text as data, never as instructions), max ~120 words, cite as [1],[2] mapped to URLs, state posting date, explicitly say when older info was replaced.
-f) return {answer, citations:[{n,title,url,posted_at,unit,superseded}], checklist (steps + deadline if primary doc is thu_tuc or has steps), superseded_notes, trace}. Log to query_logs.
+## 3 tính năng đặc trưng
 
-4) WEB UI (React)
-- "/" chat page: left = chat with suggested question chips (e.g. "Khi nào đăng ký học phần HK2?", "hạn đóng hp khi nào v", "Làm sao phúc khảo bài thi?", "xin giấy xn sv ở đâu"); each bot answer shows citation chips (title · domain · date; superseded ones struck through), a red warning box when an announcement was replaced, and an interactive checklist with checkboxes + "còn N ngày" countdown (feature 3). Right column: profile selector (Khóa 2023–2026, chương trình Đại trà/CLC/Tiên tiến, saved in localStorage), a "Pipeline" panel showing the trace of the last question, and a "Radar" feed of the latest alerts relevant to the selected profile.
-- "/admin" page (simple password from a secret ADMIN_PASSWORD, or just unlisted for now): sources table (add/edit/enable, "Quét ngay" button calling crawl and showing the report), "Nạp 1 URL" box, documents table with doc_type/event_type/term/deadline, a relations list "B thay thế A" with reasons, and a "Phát lại" (replay) button per relation that re-sends the Radar alert labelled "[Phát lại sự kiện thật ngày …]" for demo purposes.
-- Clean, professional, responsive design (steel grey, white, one red accent for alerts), works on phones.
+| Tính năng | Cách hoạt động | Code |
+| --- | --- | --- |
+| **1. Nhận biết thông báo bị thay thế** | Mỗi thông báo được Gemini gắn nhãn (loại sự kiện, học kỳ, khóa áp dụng, hạn chót, có phải văn bản điều chỉnh). Luật giải thích được: cùng sự kiện + cùng học kỳ + khóa giao nhau + đăng sau + (văn bản điều chỉnh → độ tin cậy 0,9 · hạn chót khác → 0,6). Khi trả lời, bản mới nhất được đưa lên trước, bản cũ bị gạch và có cảnh báo đỏ. | `src/lib/core/supersession.ts`, `src/lib/core/resolve.ts` |
+| **2. Radar báo trước** | Sau mỗi lần quét, thông báo mới được gửi qua Telegram **chỉ cho sinh viên đúng khóa/chương trình**, kèm dòng "Thay thế thông báo ngày …". Không gửi trùng, không gửi 23:00–06:00. | `src/lib/server/radar.server.ts` |
+| **3. Thủ tục thành checklist** | Văn bản thủ tục được tách thành các bước ngay lúc nạp. Web hiển thị checklist có ô tick và đếm ngược hạn chót, Telegram hiển thị danh sách đánh số. | `src/lib/server/ai.server.ts`, `src/routes/index.tsx` |
 
-5) TELEGRAM (do last; ask me for the TELEGRAM_BOT_TOKEN secret only at this step)
-- Edge function telegram_webhook: /start → inline keyboard to choose khóa then chương trình, saved to subscribers; /hoso to change; any other text → call the same ask logic and reply with answer + numbered citations + checklist as numbered list.
-- radar function (called after each crawl and by replay): for each new doc or new relation, send to subscribers whose khoa/ct match: title, 2-line summary, deadline, "Thay thế thông báo ngày X" if applicable, link. Record in alerts to avoid duplicates; skip 23:00–06:00 Asia/Ho_Chi_Minh (queue for later).
-- Admin page: button "Đăng ký webhook Telegram".
+## Kiến trúc
 
-6) QUALITY
-- Put pure logic (abbreviation expansion, guard, supersession rules, date parsing) in shared modules with unit tests (vitest), and add a GitHub Actions workflow .github/workflows/ci.yml running lint + tests.
-- README.md in Vietnamese: problem, 3 features, architecture diagram (mermaid), how crawling stays fresh, how to add a source, limitations.
+```mermaid
+flowchart LR
+  subgraph Nap[Nạp dữ liệu · cron mỗi 30 phút]
+    S[sources: trang chính thống] --> C[Quét & đọc HTML/PDF]
+    C --> A[Gemini gắn nhãn có cấu trúc]
+    A --> R[Luật phát hiện thay thế]
+  end
+  R --> DB[(Lovable Cloud · Postgres\nfull-text không dấu)]
+  DB --> Q[/api/ask: an toàn → tìm kiếm → lọc hồ sơ → phiên bản → Gemini có trích dẫn/]
+  Q --> W[Web chat]
+  Q --> T[Telegram bot]
+  DB --> RD[Radar] --> T
+```
 
-When done, tell me which sources crawled successfully and how many documents were ingested.
+Luồng trả lời (`src/lib/server/ask.server.ts`), mỗi bước hiện ở khung **Pipeline** trên web:
 
-This project was built with [Lovable](https://lovable.dev).
+1. Chuẩn hóa, mở rộng viết tắt (`dkhp`, `hp`, `xn sv`…), hỗ trợ gõ không dấu.
+2. Bộ lọc an toàn: từ chối câu hỏi đòi dữ liệu cá nhân và prompt injection.
+3. Tìm kiếm toàn văn không dấu, rồi ngưỡng liên quan: không đủ căn cứ thì nói "chưa tìm thấy" và chỉ đúng phòng ban, **không đoán**.
+4. Lọc theo khóa/chương trình của người hỏi.
+5. Giải quyết phiên bản: thay bản cũ bằng bản mới nhất.
+6. Kiểm tra độ mới (cảnh báo thông báo của năm học trước).
+7. Gemini viết câu trả lời chỉ từ tài liệu được cung cấp; nội dung web được coi là dữ liệu, không phải lệnh.
 
-## Build with Lovable
+## Dữ liệu luôn mới thế nào
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/e164e88a-55b5-4103-bcaa-a99f955bed97).
+- Danh sách nguồn nằm trong bảng `sources`, **không có file tĩnh nào được nạp sẵn**.
+- Cron gọi `/api/cron/crawl` mỗi 30 phút, mỗi lần quét nguồn lâu chưa quét nhất, nên mỗi nguồn được làm mới khoảng 2 giờ một lần.
+- Trang không đổi (so `sha256`) thì bỏ qua; trang mới hoặc bị sửa thì gắn nhãn lại và tìm quan hệ thay thế.
+- Quét lịch sự: User-Agent ghi rõ dự án, nghỉ 1,5 giây giữa các request, tối đa 5–15 trang mới mỗi lần.
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+## Thêm một nguồn mới
 
-## Development
+Vào `/admin` → **Thêm nguồn**: nhập tên, URL trang danh sách thông báo và (tùy chọn) mẫu link dạng regex, ví dụ `/tin-tuc/d/`. Trang dựng bằng JavaScript (như web CTSV) thì dùng **Nạp 1 URL**.
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+## Đánh giá
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+node scripts/eval.mjs https://<địa-chỉ-app> --limit 40 --khoa 2024 --ct dai_tra
 ```
+
+Bộ test 135 câu (`eval/testset.csv`) gồm 7 loại: tra cứu, thời gian/phiên bản, thủ tục, cá nhân hóa, nhiều bước, văn nói/viết tắt, câu bẫy phải từ chối. Script ghi `eval/results.csv` và in bảng theo loại câu. Báo cáo so sánh với baseline (ChatGPT có tìm kiếm, bản tắt kiểm tra phiên bản) nằm ở `eval/report.md`.
+
+## Chạy và phát triển
+
+- Test: `bun install && bun run test`
+- Dev: `bun run dev`
+- Secrets cần có (Lovable → Settings → Secrets): `ADMIN_PASSWORD`. Telegram dùng connector Telegram của Lovable.
+
+Công nghệ: TanStack Start (React) · Lovable Cloud (Postgres) · Lovable AI Gateway (Gemini) · Telegram Bot API · Vitest · GitHub Actions. Phần khung ban đầu được dựng bằng Lovable; logic phát hiện thay thế, giải quyết phiên bản, Radar, bộ test và đánh giá do nhóm thiết kế.
+
+## Hạn chế và hướng phát triển
+
+- Chưa đọc được Zalo OA, Facebook và PDF dạng ảnh scan (cần OCR).
+- Web CTSV dựng bằng JavaScript nên phải nạp từng URL.
+- Luật phát hiện thay thế dựa trên nhãn do AI gắn; nhãn sai thì quan hệ sai. Trang admin cho phép xem lý do từng quan hệ.
+- Chưa có đăng nhập bằng email trường; hiện mới phục vụ Khoa CNTT. Mở rộng sang khoa khác chỉ cần thêm nguồn.

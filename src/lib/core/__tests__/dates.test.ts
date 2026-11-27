@@ -1,0 +1,21 @@
+import { describe, expect, it } from "vitest";
+import { academicYearStart, daysUntil, formatVnDate, isPreviousAcademicYear, isQuietHours, parseVietnameseDate } from "../dates";
+
+describe("dates", () => {
+  it("parses short and long Vietnamese dates", () => {
+    expect(parseVietnameseDate("Hạn chót 05/12/2026.")).toBe("2026-12-05");
+    expect(parseVietnameseDate("TP.HCM, ngày 3 tháng 11 năm 2026")).toBe("2026-11-03");
+    expect(parseVietnameseDate("31/02/2026")).toBeNull();
+  });
+  it("computes the academic year start", () => {
+    expect(academicYearStart(new Date("2026-11-28T00:00:00Z"))).toBe("2026-08-01");
+    expect(academicYearStart(new Date("2027-03-01T00:00:00Z"))).toBe("2026-08-01");
+    expect(isPreviousAcademicYear("2025-11-12", new Date("2026-11-28T00:00:00Z"))).toBe(true);
+  });
+  it("counts days and quiet hours (UTC+7)", () => {
+    expect(daysUntil("2026-12-05", new Date("2026-11-28T10:00:00Z"))).toBe(7);
+    expect(isQuietHours(new Date("2026-11-28T17:00:00Z"))).toBe(true); // 00:00 VN
+    expect(isQuietHours(new Date("2026-11-28T03:00:00Z"))).toBe(false); // 10:00 VN
+    expect(formatVnDate("2026-12-05")).toBe("05/12/2026");
+  });
+});
