@@ -59,3 +59,13 @@ describe("google drive links", () => {
     expect(driveDownloadUrl("https://hcmus.edu.vn/a.pdf")).toBeNull();
   });
 });
+
+import { sanitizeText } from "../extract";
+
+describe("sanitizeText", () => {
+  it("drops NUL, control characters and lone surrogates but keeps Vietnamese and newlines", () => {
+    expect(sanitizeText("Quy\u0000 chế\u0007 đào tạo\n\tĐiều 1")).toBe("Quy chế đào tạo\n\tĐiều 1");
+    expect(sanitizeText("a\uD800b")).toBe("ab");
+    expect(sanitizeText("emoji 😀 ok")).toBe("emoji 😀 ok");
+  });
+});

@@ -1,3 +1,5 @@
+import { sanitizeText } from "@/lib/core/extract";
+
 /** Text extraction from PDF attachments (regulations, handbooks) with unpdf. */
 
 const USER_AGENT = "US-BOT student project";
@@ -70,7 +72,7 @@ export async function fetchPdfText(url: string): Promise<PdfResult> {
       TIMEOUT_MS,
     );
     const raw = Array.isArray(result.text) ? result.text.join("\n") : String(result.text);
-    const text = raw
+    const text = sanitizeText(raw)
       .replace(/[ \t\u00a0]+/g, " ")
       .replace(/\n{3,}/g, "\n\n")
       .trim();

@@ -2,7 +2,7 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
   extractArticleLinks, extractMainText, extractPaginationLinks, extractPdfLinks, extractPostedAt,
-  driveDownloadUrl, extractSitemapLinks, extractTitle, isPdfUrl, pdfTitleFromUrl, sha256,
+  driveDownloadUrl, extractSitemapLinks, extractTitle, isPdfUrl, pdfTitleFromUrl, sanitizeText, sha256,
 } from "@/lib/core/extract";
 import { detectSupersession, findAmendmentKeyword, type DocFacts } from "@/lib/core/supersession";
 import { annotateDocument, type DocAnnotation } from "./ai.server";
@@ -106,10 +106,11 @@ export async function ingestPage(url: string, source: SourceRow | null): Promise
     ann = { ...FALLBACK, is_amendment: findAmendmentKeyword(title) !== null };
   }
 
+  content = sanitizeText(content);
   const row = {
     source_id: source?.id ?? null,
     url,
-    title: title || url,
+    title: sanitizeText(title) || url,
     posted_at: postedAt,
     unit: source?.unit ?? new URL(url).hostname,
     content,
@@ -124,7 +125,7 @@ export async function ingestPage(url: string, source: SourceRow | null): Promise
     is_amendment: ann.is_amendment,
     steps: ann.steps.length > 0 ? ann.steps : null,
     office: ann.office,
-    summary: ann.summary,
+    summary: sanitizeText(ann.summary ?? ""),
   };
   const { data: saved, error: saveError } = await supabaseAdmin
     .from("documents").upsert(row, { onConflict: "url" }).select("id").single();

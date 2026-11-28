@@ -194,3 +194,14 @@ export function driveDownloadUrl(url: string): string | null {
     /drive\.google\.com\/(?:open|uc)\?(?:[^#]*&)?id=([\w-]{10,})/i.exec(url);
   return m ? `https://drive.google.com/uc?export=download&id=${m[1]}` : null;
 }
+
+/**
+ * Remove characters Postgres text cannot store or that only add noise: NUL and other
+ * control characters (tabs/newlines kept) and unpaired UTF-16 surrogates, which PDF
+ * text extraction sometimes produces.
+ */
+export function sanitizeText(s: string): string {
+  return s
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+}
