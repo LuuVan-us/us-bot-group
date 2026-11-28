@@ -271,6 +271,7 @@ function ChatPage() {
   const [token, setToken] = useState<string | null>(null);
   const [student, setStudent] = useState<StudentIdentity | null>(null);
   const [mine, setMine] = useState<MyQuestion[]>([]);
+  const [authError, setAuthError] = useState<string | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const lastResult = [...msgs].reverse().find((m) => m.result)?.result;
 
@@ -295,9 +296,34 @@ function ChatPage() {
       // Only on a fresh sign-in: afterwards the student may switch cohort to explore.
       if (id && setCohort) setKhoa(id.khoa);
     };
-    void supabase.auth.getSession().then(({ data }) => {
-      apply(data.session?.user.email, data.session?.access_token ?? null, false);
-    });
+    // Finish a magic-link sign-in explicitly (PKCE "?code=" or implicit "#access_token="),
+    // then clean the address bar so the tokens do not stay in history.
+    const finishSignIn = async () => {
+      const url = new URL(window.location.href);
+      const hash = new URLSearchParams(url.hash.replace(/^#/, ""));
+      const err = url.searchParams.get("error_description") ?? hash.get("error_description");
+      if (err) setAuthError(err.replace(/\+/g, " "));
+      const code = url.searchParams.get("code");
+      const accessToken = hash.get("access_token");
+      const refreshToken = hash.get("refresh_token");
+      let fresh = false;
+      if (code) {
+        const { error } = await supabase.auth.exchangeCodeForSession(code);
+        if (error) setAuthError(error.message);
+        else fresh = true;
+      } else if (accessToken && refreshToken) {
+        const { error } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+        if (error) setAuthError(error.message);
+        else fresh = true;
+      }
+      if (code || accessToken || err) window.history.replaceState(null, "", url.pathname);
+      const { data } = await supabase.auth.getSession();
+      apply(data.session?.user.email, data.session?.access_token ?? null, fresh);
+      if (data.session?.user.email && !parseStudentEmail(data.session.user.email)) {
+        setAuthError("Tài khoản này không phải email sinh viên HCMUS.");
+      }
+    };
+    void finishSignIn();
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       apply(session?.user.email, session?.access_token ?? null, event === "SIGNED_IN");
     });
@@ -470,6 +496,7 @@ function ChatPage() {
               Khoa CNTT. Câu trả lời ưu tiên thông báo cho hồ sơ này, nhưng bạn vẫn hỏi được thông tin của khóa khác.
             </p>
             <StudentLogin student={student} onCohort={setKhoa} />
+            {authError && <p className="mt-2 text-xs text-red-600">Đăng nhập chưa thành công: {authError}</p>}
           </div>
 
           <div className={box}>
