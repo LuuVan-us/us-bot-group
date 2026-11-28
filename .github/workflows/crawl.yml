@@ -1,0 +1,29 @@
+name: Scheduled crawl
+
+# Every 30 minutes: crawl the stalest source, send Radar alerts, and (once a day after
+# 07:00 Vietnam time) the "deadlines soon" digest. Needs two repository secrets:
+#   APP_URL         the published app, e.g. https://us-bot.lovable.app
+#   ADMIN_PASSWORD  the same value as the ADMIN_PASSWORD secret in Lovable
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call the scheduled job
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$ADMIN_PASSWORD" ]; then
+            echo "Set the APP_URL and ADMIN_PASSWORD repository secrets first."; exit 0
+          fi
+          curl -sS --fail-with-body --max-time 280 \
+            -X POST "${APP_URL%/}/api/admin" \
+            -H "Content-Type: application/json" \
+            -H "x-admin-password: $ADMIN_PASSWORD" \
+            -d '{"action":"scheduled"}'

@@ -19,11 +19,15 @@ export const Route = createFileRoute("/api/cron/crawl")({
         });
         if (!locked) return Response.json({ skipped: "another crawl is running" });
         const { crawlAll } = await import("@/lib/server/crawl.server");
-        const { runRadar } = await import("@/lib/server/radar.server");
-        const reports = await crawlAll({ limit: 1, maxNew: 5 });
-        const radar = await runRadar();
-        await supabaseAdmin.from("job_locks").delete().eq("name", "crawl");
-        return Response.json({ reports, radar });
+        const { runRadar, runDeadlineDigest } = await import("@/lib/server/radar.server");
+        try {
+          const reports = await crawlAll({ limit: 1, maxNew: 8 });
+          const radar = await runRadar();
+          const digest = await runDeadlineDigest();
+          return Response.json({ reports, radar, digest });
+        } finally {
+          await supabaseAdmin.from("job_locks").delete().eq("name", "crawl");
+        }
       },
     },
   },

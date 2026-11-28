@@ -74,7 +74,11 @@ async function handleText(chatId: number, text: string) {
     .eq("telegram_chat_id", chatId)
     .maybeSingle();
   await tg("sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => undefined);
-  const r = await askQuestion(text.slice(0, 500), { khoa: sub?.khoa ?? null, ct: sub?.ct ?? null });
+  const r = await askQuestion(
+    text.slice(0, 500),
+    { khoa: sub?.khoa ?? null, ct: sub?.ct ?? null },
+    { channel: "telegram", chat_id: chatId },
+  );
   await sendMessage(
     chatId,
     formatAnswerForTelegram(r.answer, r.citations, r.checklist, r.superseded_notes, new Date()),

@@ -53,3 +53,8 @@ export function formatVnDate(iso: string | null): string {
   const [y, m, d] = iso.slice(0, 10).split("-");
   return `${d}/${m}/${y}`;
 }
+
+/** Today's date in Vietnam (UTC+7) as YYYY-MM-DD. */
+export function vnDateString(now: Date): string {
+  return new Date(now.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+}

@@ -1,9 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
+import { supabase } from "@/integrations/supabase/client";
 import { countdownText } from "@/lib/core/format";
 import { formatVnDate } from "@/lib/core/dates";
 import { COHORTS, PROGRAMS } from "@/lib/core/profile";
+import { parseStudentEmail, studyYear, type StudentIdentity } from "@/lib/core/student";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -50,7 +52,23 @@ interface RadarItem {
   deadline: string | null;
   posted_at: string | null;
   unit: string | null;
+  important: boolean;
   replaces_older: boolean;
+}
+interface DeadlineItem {
+  id: string;
+  title: string;
+  url: string;
+  deadline: string;
+  unit: string | null;
+  applies_khoa: number[];
+}
+interface MyQuestion {
+  id: string;
+  question: string;
+  answer: string | null;
+  status: string;
+  created_at: string;
 }
 
 const CHIPS = [
@@ -62,6 +80,81 @@ const CHIPS = [
   "Lịch thi cuối kỳ xem ở đâu?",
 ];
 const PROFILE_KEY = "usbot.profile";
+const box = "rounded-xl border border-slate-300 bg-white p-4 dark:border-slate-800 dark:bg-slate-900";
+const fieldCls =
+  "min-h-11 rounded-lg border border-slate-300 bg-slate-50 px-3 dark:border-slate-700 dark:bg-slate-800";
+
+/** Optional sign-in with the school email (magic link). Sets the cohort from the MSSV. */
+function StudentLogin({
+  student,
+  onCohort,
+}: {
+  student: StudentIdentity | null;
+  onCohort: (khoa: number) => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [msg, setMsg] = useState("");
+  const parsed = parseStudentEmail(email);
+
+  async function send() {
+    if (!parsed) return;
+    setState("sending");
+    const { error } = await supabase.auth.signInWithOtp({
+      email: parsed.email,
+      options: { emailRedirectTo: window.location.origin, shouldCreateUser: true },
+    });
+    if (error) {
+      setState("error");
+      setMsg(error.message);
+    } else {
+      setState("sent");
+      onCohort(parsed.khoa);
+    }
+  }
+
+  if (student) {
+    return (
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm dark:bg-emerald-950/40">
+        <span>
+          Đã xác thực: <b>{student.mssv}</b> · Khóa {student.khoa} · năm {studyYear(student.khoa)}
+        </span>
+        <button className="text-xs underline" onClick={() => void supabase.auth.signOut()}>
+          Đăng xuất
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-3 space-y-2">
+      <p className="text-xs text-slate-500">
+        Đăng nhập bằng email sinh viên (không bắt buộc) để tự nhận khóa và xem câu trả lời bổ sung từ quản trị.
+      </p>
+      <div className="flex gap-2">
+        <input
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            setState("idle");
+          }}
+          placeholder="MSSV@student.hcmus.edu.vn"
+          aria-label="Email sinh viên"
+          className={`${fieldCls} flex-1 text-sm`}
+        />
+        <button
+          onClick={() => void send()}
+          disabled={!parsed || state === "sending"}
+          className="min-h-11 rounded-lg bg-slate-900 px-3 text-sm font-semibold text-white disabled:opacity-40 dark:bg-slate-100 dark:text-slate-900"
+        >
+          Gửi link
+        </button>
+      </div>
+      {email && !parsed && <p className="text-xs text-red-600">Chỉ chấp nhận email dạng MSSV@student.hcmus.edu.vn</p>}
+      {state === "sent" && <p className="text-xs text-emerald-700">Đã gửi link đăng nhập. Mở email trường và bấm vào link.</p>}
+      {state === "error" && <p className="text-xs text-red-600">Không gửi được: {msg}</p>}
+    </div>
+  );
+}
 
 function domainOf(url: string) {
   try {
@@ -173,6 +266,11 @@ function ChatPage() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [radar, setRadar] = useState<RadarItem[] | null>(null);
+  const [deadlines, setDeadlines] = useState<DeadlineItem[]>([]);
+  const [onlyMine, setOnlyMine] = useState(true);
+  const [token, setToken] = useState<string | null>(null);
+  const [student, setStudent] = useState<StudentIdentity | null>(null);
+  const [mine, setMine] = useState<MyQuestion[]>([]);
   const logRef = useRef<HTMLDivElement>(null);
   const lastResult = [...msgs].reverse().find((m) => m.result)?.result;
 
@@ -190,17 +288,48 @@ function ChatPage() {
   }, []);
 
   useEffect(() => {
+    const apply = (email: string | undefined, access: string | null, setCohort: boolean) => {
+      const id = email ? parseStudentEmail(email) : null;
+      setStudent(id);
+      setToken(id ? access : null);
+      // Only on a fresh sign-in: afterwards the student may switch cohort to explore.
+      if (id && setCohort) setKhoa(id.khoa);
+    };
+    void supabase.auth.getSession().then(({ data }) => {
+      apply(data.session?.user.email, data.session?.access_token ?? null, false);
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      apply(session?.user.email, session?.access_token ?? null, event === "SIGNED_IN");
+    });
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!token) {
+      setMine([]);
+      return;
+    }
+    fetch("/api/my-questions", { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => r.json())
+      .then((d: { items?: MyQuestion[] }) => setMine(d.items ?? []))
+      .catch(() => setMine([]));
+  }, [token, msgs.length]);
+
+  useEffect(() => {
     try {
       localStorage.setItem(PROFILE_KEY, JSON.stringify({ khoa, ct }));
     } catch {
       /* ignore */
     }
     setRadar(null);
-    fetch(`/api/radar?khoa=${khoa}&ct=${ct}`)
+    fetch(`/api/radar?khoa=${khoa}&ct=${ct}${onlyMine ? "" : "&all=1"}`)
       .then((r) => r.json())
-      .then((d: { items?: RadarItem[] }) => setRadar(d.items ?? []))
+      .then((d: { items?: RadarItem[]; deadlines?: DeadlineItem[] }) => {
+        setRadar(d.items ?? []);
+        setDeadlines(d.deadlines ?? []);
+      })
       .catch(() => setRadar([]));
-  }, [khoa, ct]);
+  }, [khoa, ct, onlyMine]);
 
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: "smooth" });
@@ -215,7 +344,10 @@ function ChatPage() {
     try {
       const res = await fetch("/api/ask", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({ question, khoa, ct }),
       });
       const data = (await res.json()) as AskResult & { error?: string };
@@ -334,13 +466,46 @@ function ChatPage() {
                 ))}
               </select>
             </div>
-            <p className="mt-2 text-xs text-slate-500">Khoa CNTT. Câu trả lời và Radar được lọc theo hồ sơ này.</p>
+            <p className="mt-2 text-xs text-slate-500">
+              Khoa CNTT. Câu trả lời ưu tiên thông báo cho hồ sơ này, nhưng bạn vẫn hỏi được thông tin của khóa khác.
+            </p>
+            <StudentLogin student={student} onCohort={setKhoa} />
+          </div>
+
+          <div className={box}>
+            <h2 className="mb-1 text-lg font-semibold">Hạn chót sắp tới</h2>
+            <p className="mb-3 text-xs text-slate-500">Các việc quan trọng còn hạn, đã loại thông báo bị thay thế.</p>
+            {deadlines.length === 0 ? (
+              <p className="text-sm text-slate-500">Chưa có hạn chót nào sắp tới.</p>
+            ) : (
+              <ul className="space-y-2">
+                {deadlines.map((d) => (
+                  <li key={d.id}>
+                    <a href={d.url} target="_blank" rel="noreferrer" className="block rounded-lg border border-red-600/50 p-2.5 text-sm hover:border-red-600">
+                      <b className="block">{d.title}</b>
+                      <span className="text-xs font-semibold text-red-600">
+                        Hạn {formatVnDate(d.deadline)} · {countdownText(d.deadline, new Date())}
+                      </span>
+                      {d.applies_khoa.length > 0 && (
+                        <span className="text-xs text-slate-500"> · khóa {d.applies_khoa.join(", ")}</span>
+                      )}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <div className="rounded-xl border border-slate-300 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-            <h2 className="mb-1 text-lg font-semibold">Radar</h2>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold">Radar</h2>
+              <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+                <input type="checkbox" checked={onlyMine} onChange={() => setOnlyMine((v) => !v)} className="accent-red-600" />
+                Chỉ khóa của tôi
+              </label>
+            </div>
             <p className="mb-3 text-xs text-slate-500">
-              Thông báo mới liên quan đến bạn. Nhận báo tự động qua bot Telegram của US BOT.
+              Thông báo mới; mục quan trọng có viền đỏ. Nhận báo tự động qua bot Telegram của US BOT.
             </p>
             <div className="max-h-72 space-y-2 overflow-y-auto">
               {radar === null && <p className="text-sm text-slate-500">Đang tải…</p>}
@@ -351,9 +516,12 @@ function ChatPage() {
                   href={d.url}
                   target="_blank"
                   rel="noreferrer"
-                  className={`block rounded-lg border p-2.5 text-sm hover:border-red-600 ${d.replaces_older ? "border-red-600 bg-red-50 dark:bg-red-950/40" : "border-slate-300 dark:border-slate-700"}`}
+                  className={`block rounded-lg border p-2.5 text-sm hover:border-red-600 ${d.important || d.replaces_older ? "border-red-600 bg-red-50 dark:bg-red-950/40" : "border-slate-300 dark:border-slate-700"}`}
                 >
-                  <b className="block">{d.title}</b>
+                  <b className="block">
+                    {d.important ? "Quan trọng · " : ""}
+                    {d.title}
+                  </b>
                   <span className="text-xs text-slate-500">
                     {d.unit} · {formatVnDate(d.posted_at)}
                     {d.replaces_older ? " · thay thế thông báo trước" : ""}
@@ -363,6 +531,22 @@ function ChatPage() {
               ))}
             </div>
           </div>
+
+          {student && mine.some((q) => q.status === "answered_by_admin") && (
+            <div className={box}>
+              <h2 className="mb-2 text-lg font-semibold">Trả lời bổ sung từ quản trị</h2>
+              <ul className="space-y-2 text-sm">
+                {mine
+                  .filter((q) => q.status === "answered_by_admin")
+                  .map((q) => (
+                    <li key={q.id} className="rounded-lg border border-slate-300 p-2.5 dark:border-slate-700">
+                      <p className="text-xs text-slate-500">{q.question}</p>
+                      <p className="whitespace-pre-wrap">{q.answer}</p>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          )}
 
           <div className="rounded-xl border border-slate-300 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
             <h2 className="mb-2 text-lg font-semibold">Pipeline của câu hỏi gần nhất</h2>

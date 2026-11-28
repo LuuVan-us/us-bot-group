@@ -71,6 +71,7 @@ export interface AlertView {
   unit: string | null;
   replacesPostedAt: string | null;
   replayOf: string | null;
+  important?: boolean;
 }
 
 /** Telegram HTML message for a Radar alert. */
@@ -78,7 +79,8 @@ export function formatRadarAlert(a: AlertView, today: Date): string {
   const head = a.replayOf
     ? `<i>[Phát lại sự kiện thật ngày ${formatVnDate(a.replayOf)}]</i>\n`
     : "";
-  const lines = [`${head}<b>Radar US BOT: ${escapeHtml(a.title)}</b>`];
+  const tag = a.important ? "❗ QUAN TRỌNG · " : "";
+  const lines = [`${head}<b>${tag}Radar US BOT: ${escapeHtml(a.title)}</b>`];
   if (a.summary) lines.push(escapeHtml(a.summary));
   if (a.replacesPostedAt)
     lines.push(`⚠️ Thay thế thông báo ngày ${formatVnDate(a.replacesPostedAt)}.`);
@@ -88,4 +90,21 @@ export function formatRadarAlert(a: AlertView, today: Date): string {
   const src = `${escapeHtml(a.unit ?? "Nguồn")} · ${formatVnDate(a.posted_at)}`;
   lines.push(url ? `<a href="${url}">${src}</a>` : src);
   return lines.join("\n");
+}
+
+export interface DigestItem {
+  title: string;
+  url: string;
+  deadline: string;
+}
+
+/** Daily "deadlines soon" message for one student. */
+export function formatDeadlineDigest(items: DigestItem[], today: Date): string {
+  const lines = items.map((it) => {
+    const url = safeUrl(it.url);
+    const title = escapeHtml(it.title);
+    const link = url ? `<a href="${url}">${title}</a>` : title;
+    return `• ${link}\n  Hạn ${formatVnDate(it.deadline)} (${countdownText(it.deadline, today)})`;
+  });
+  return `<b>⏰ Sắp hết hạn</b>\n${lines.join("\n")}\n\nGõ câu hỏi nếu bạn cần biết cách thực hiện.`;
 }

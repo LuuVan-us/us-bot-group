@@ -9,6 +9,14 @@ import { answerSaysNotFound, bestPassage, isRelevant } from "@/lib/core/relevanc
 import { resolveVersions, type Relation } from "@/lib/core/resolve";
 import { generateGroundedAnswer, type AnswerSource } from "./ai.server";
 
+/** Where a question came from; stored with the log so the admin can reply. */
+export interface AskMeta {
+  channel: "web" | "telegram";
+  chat_id?: number;
+  user_id?: string;
+  email?: string;
+}
+
 export interface TraceStep {
   step: string;
   detail: string;
@@ -61,13 +69,14 @@ function stepsOf(doc: DocRow): string[] {
 async function logQuery(
   question: string,
   profile: Profile,
+  meta: AskMeta,
   result: Omit<AskResult, "latency_ms">,
   cited: string[],
   latency: number,
 ) {
   const { error } = await supabaseAdmin.from("query_logs").insert({
     question: question.slice(0, 1000),
-    profile: { khoa: profile.khoa, ct: profile.ct },
+    profile: { khoa: profile.khoa, ct: profile.ct, ...meta },
     answer: result.answer.slice(0, 4000),
     cited_doc_ids: cited,
     status: result.status,
@@ -76,16 +85,82 @@ async function logQuery(
   if (error) console.error("query log failed", error);
 }
 
-export async function askQuestion(question: string, profile: Profile): Promise<AskResult> {
+/** Cache window for identical questions (same profile); invalidated by any newer crawl. */
+const CACHE_HOURS = 6;
+
+/**
+ * Re-serve a recent answer to the same question and profile, if no document was added or
+ * changed since. Citations and checklist are rebuilt from the cited documents.
+ */
+async function cachedAnswer(question: string, profile: Profile, started: number): Promise<AskResult | null> {
+  const since = new Date(started - CACHE_HOURS * 3_600_000).toISOString();
+  const { data: hit } = await supabaseAdmin
+    .from("query_logs")
+    .select("answer, cited_doc_ids, created_at, profile")
+    .eq("status", "answered")
+    .ilike("question", question.trim().replace(/[%_\\]/g, ""))
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(5);
+  const row = (hit ?? []).find((h) => {
+    const p = (h.profile ?? {}) as { khoa?: number | null; ct?: string | null };
+    return (p.khoa ?? null) === profile.khoa && (p.ct ?? null) === profile.ct;
+  });
+  if (!row?.answer || row.cited_doc_ids.length === 0) return null;
+  const { data: latest } = await supabaseAdmin
+    .from("documents")
+    .select("fetched_at")
+    .order("fetched_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (latest && Date.parse(latest.fetched_at) > Date.parse(row.created_at)) return null;
+
+  const { data: rows } = await supabaseAdmin.from("documents").select(DOC_COLUMNS).in("id", row.cited_doc_ids);
+  const byId = new Map<string, DocRow>((rows ?? []).map((r) => [r.id, r as unknown as DocRow]));
+  const { data: rels } = await supabaseAdmin
+    .from("doc_relations")
+    .select("old_doc_id")
+    .in("old_doc_id", row.cited_doc_ids)
+    .gte("confidence", 0.6);
+  const replaced = new Set((rels ?? []).map((r) => r.old_doc_id));
+  const docs = row.cited_doc_ids.map((id) => byId.get(id)).filter((d): d is DocRow => Boolean(d));
+  const primary = docs.find((d) => !replaced.has(d.id));
+  const steps = primary ? stepsOf(primary) : [];
+  return {
+    status: "answered",
+    answer: row.answer,
+    citations: docs.map((d, i) => ({
+      n: i + 1,
+      title: d.title,
+      url: d.url,
+      posted_at: d.posted_at,
+      unit: d.unit,
+      superseded: replaced.has(d.id),
+    })),
+    checklist: primary && steps.length > 0 ? { title: primary.title, steps, deadline: primary.deadline } : null,
+    superseded_notes: [],
+    trace: [{ step: "Bộ nhớ đệm", detail: `Câu hỏi giống hệt đã được trả lời trong ${CACHE_HOURS} giờ qua, chưa có dữ liệu mới → dùng lại` }],
+    latency_ms: Date.now() - started,
+  };
+}
+
+export async function askQuestion(
+  question: string,
+  profile: Profile,
+  meta: AskMeta = { channel: "web" },
+): Promise<AskResult> {
   const started = Date.now();
   const trace: TraceStep[] = [];
   const done = async (r: Omit<AskResult, "latency_ms" | "trace">, cited: string[] = []) => {
     const latency = Date.now() - started;
     const full = { ...r, trace };
-    await logQuery(question, profile, full, cited, latency);
+    await logQuery(question, profile, meta, full, cited, latency);
     return { ...full, latency_ms: latency };
   };
   const empty = { citations: [], checklist: null, superseded_notes: [] };
+
+  const cached = await cachedAnswer(question, profile, started).catch(() => null);
+  if (cached) return cached;
 
   // a) normalise + expand abbreviations
   const expanded = expandAbbreviations(question);
@@ -132,28 +207,30 @@ export async function askQuestion(question: string, profile: Profile): Promise<A
   }
   trace.push({ step: "Ngưỡng liên quan", detail: `${ranked.length} tài liệu khớp đủ từ khóa` });
 
-  // profile filter
+  // profile filter: prefer what applies to the student, but still answer questions about
+  // other cohorts (e.g. a 2nd-year student asking about graduation) with a clear note.
   const mine = ranked.filter((id) => matchesProfile(byId.get(id) as DocRow, profile));
   const ctLabel = profile.ct ? (PROGRAM_LABEL[profile.ct] ?? profile.ct) : "mọi chương trình";
+  const audienceNotes: string[] = [];
+  let pool = mine;
   if (mine.length === 0) {
+    pool = ranked;
     const other = byId.get(ranked[0] as string) as DocRow;
-    trace.push({ step: "Lọc theo hồ sơ", detail: "Kết quả không áp dụng cho hồ sơ của bạn" });
-    return done({
-      status: "not_applicable",
-      answer: `Mình tìm thấy “${other.title}” nhưng thông báo này không áp dụng cho khóa ${profile.khoa ?? "?"} / ${ctLabel}. Nếu bạn hỏi cho khóa khác, hãy đổi hồ sơ.`,
-      ...empty,
+    const who = other.applies_khoa.length ? `khóa ${other.applies_khoa.join(", ")}` : "đối tượng khác";
+    audienceNotes.push(`Thông báo này dành cho ${who}, không phải khóa ${profile.khoa ?? "?"} / ${ctLabel} của bạn. Thông tin chỉ để tham khảo.`);
+    trace.push({ step: "Lọc theo hồ sơ", detail: `Không có tài liệu cho hồ sơ của bạn → trả lời theo ${who}, kèm lưu ý` });
+  } else {
+    trace.push({
+      step: "Lọc theo hồ sơ",
+      detail:
+        mine.length === ranked.length
+          ? `Tất cả áp dụng cho khóa ${profile.khoa ?? "bất kỳ"} / ${ctLabel}`
+          : `Ưu tiên ${mine.length} tài liệu áp dụng cho bạn, bỏ ${ranked.length - mine.length} tài liệu của khóa khác`,
     });
   }
-  trace.push({
-    step: "Lọc theo hồ sơ",
-    detail:
-      mine.length === ranked.length
-        ? `Tất cả áp dụng cho khóa ${profile.khoa ?? "bất kỳ"} / ${ctLabel}`
-        : `Loại ${ranked.length - mine.length} tài liệu không áp dụng cho bạn`,
-  });
 
   // version resolution (feature 1)
-  const top = mine.slice(0, 4);
+  const top = pool.slice(0, 4);
   const { data: rels } = await supabaseAdmin
     .from("doc_relations")
     .select("new_doc_id, old_doc_id, confidence")
@@ -166,10 +243,10 @@ export async function askQuestion(question: string, profile: Profile): Promise<A
     const { data: extra } = await supabaseAdmin.from("documents").select(DOC_COLUMNS).in("id", missing);
     for (const r of extra ?? []) byId.set(r.id, r as unknown as DocRow);
   }
-  const resolved = resolveVersions(top, byId, relations).slice(0, 5);
+  const resolved = resolveVersions(top, byId, relations).slice(0, 4);
   const primary = resolved.find((r) => !r.superseded);
   if (!primary) return done({ status: "not_found", answer: NOT_FOUND, ...empty });
-  const notes: string[] = [];
+  const notes: string[] = [...audienceNotes];
   for (const r of resolved.filter((x) => x.superseded)) {
     const newer = byId.get(r.replacedBy ?? "");
     notes.push(
@@ -178,7 +255,10 @@ export async function askQuestion(question: string, profile: Profile): Promise<A
   }
   trace.push({
     step: "Kiểm tra phiên bản",
-    detail: notes.length ? `${notes.length} thông báo cũ đã bị thay thế → dùng bản mới nhất` : "Không có thông báo nào bị thay thế",
+    detail:
+      resolved.some((x) => x.superseded)
+        ? `${resolved.filter((x) => x.superseded).length} thông báo cũ đã bị thay thế → dùng bản mới nhất`
+        : "Không có thông báo nào bị thay thế",
   });
 
   // freshness
@@ -198,7 +278,7 @@ export async function askQuestion(question: string, profile: Profile): Promise<A
     unit: r.doc.unit,
     superseded: r.superseded,
     // Long documents (regulation PDFs): send the passages that match the question.
-    content: bestPassage(r.doc.content, expanded),
+    content: bestPassage(r.doc.content, expanded, 2500),
   }));
   let answer: string;
   try {

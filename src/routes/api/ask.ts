@@ -16,8 +16,13 @@ export const Route = createFileRoute("/api/ask")({
         const khoa = typeof body?.khoa === "number" ? body.khoa : null;
         const ct = typeof body?.ct === "string" ? body.ct : null;
         const { askQuestion } = await import("@/lib/server/ask.server");
+        const { studentFromRequest } = await import("@/lib/server/auth.server");
         try {
-          return Response.json(await askQuestion(question, { khoa, ct }));
+          const student = await studentFromRequest(request).catch(() => null);
+          const meta = student
+            ? { channel: "web" as const, user_id: student.user_id, email: student.email }
+            : { channel: "web" as const };
+          return Response.json(await askQuestion(question, { khoa, ct }, meta));
         } catch (e) {
           console.error("ask failed", e);
           return Response.json({ error: "Hệ thống đang lỗi, bạn thử lại sau nhé." }, { status: 500 });

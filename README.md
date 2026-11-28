@@ -51,6 +51,25 @@ Luồng trả lời (`src/lib/server/ask.server.ts`), mỗi bước hiện ở k
 - **Đọc cả file PDF đính kèm** (quy chế, sổ tay, hướng dẫn): tối đa 2 file mỗi trang, chỉ tải lại khi trang gốc thay đổi. Khi trả lời, hệ thống chọn đoạn trong PDF khớp nhất với câu hỏi.
 - **Quét sâu** (trang admin) đọc thêm trang 2–4 của danh sách thông báo, dùng một lần khi khởi tạo dữ liệu.
 
+## Không bỏ lỡ thông báo quan trọng
+
+- Thông báo về đăng ký học phần, học phí, lịch thi, hủy lớp, tốt nghiệp, chuyên ngành, rèn luyện, học bổng, hoặc có hạn chót, được đánh dấu **quan trọng** (`src/lib/core/importance.ts`). Radar gửi chúng trước, có nhãn "QUAN TRỌNG"; thông báo sự kiện khác tối đa 2 tin mỗi lần.
+- Mỗi sáng (lần chạy đầu tiên sau 07:00) bot gửi bản tin **"Sắp hết hạn"**: các hạn chót trong 3 ngày tới, đã loại thông báo bị thay thế.
+- Web có khung **Hạn chót sắp tới**.
+
+## Hồ sơ sinh viên và đăng nhập
+
+- Đăng nhập không bắt buộc, bằng link gửi tới email `MSSV@student.hcmus.edu.vn`; khóa được suy ra từ 2 chữ số đầu của MSSV.
+- Câu trả lời **ưu tiên** thông báo cho khóa của bạn, nhưng vẫn trả lời câu hỏi về khóa khác (ví dụ sinh viên năm 2 hỏi về tốt nghiệp) kèm lưu ý "dành cho khóa …". Radar có nút chuyển "Chỉ khóa của tôi / Tất cả".
+
+## Câu hỏi chưa trả lời được
+
+Trang admin có mục **Câu hỏi chờ xử lý**. Quản trị viên nạp thêm nguồn rồi trả lời; người hỏi qua Telegram nhận tin nhắn, người đã đăng nhập thấy câu trả lời trên web. Câu hỏi giống hệt trong 6 giờ được trả lời lại từ bộ nhớ đệm (khi chưa có dữ liệu mới) để nhanh hơn.
+
+## Quét tự động
+
+Workflow `.github/workflows/crawl.yml` chạy mỗi 30 phút, gọi `/api/admin` (hành động `scheduled`). Cần 2 secret của repo: `APP_URL` và `ADMIN_PASSWORD`. Có thể thay bằng cron trong database gọi `/api/cron/crawl`.
+
 ## Thêm một nguồn mới
 
 Vào `/admin` → **Thêm nguồn**: nhập tên, URL trang danh sách thông báo và (tùy chọn) mẫu link dạng regex, ví dụ `/tin-tuc/d/`. Trang dựng bằng JavaScript (như web CTSV) thì dùng **Nạp 1 URL**; ô này nhận cả link file PDF.

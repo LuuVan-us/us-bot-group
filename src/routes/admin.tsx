@@ -39,7 +39,20 @@ interface Rel {
   confidence: number;
 }
 
+interface PendingQ {
+  id: string;
+  question: string;
+  status: string;
+  created_at: string;
+  profile: { khoa?: number | null; ct?: string | null; channel?: string; chat_id?: number; email?: string } | null;
+}
+
 const PW_KEY = "usbot.admin";
+const STATUS_LABEL: Record<string, string> = {
+  not_found: "chưa tìm thấy",
+  not_applicable: "khác khóa",
+  error: "lỗi",
+};
 const box = "rounded-xl border border-slate-300 bg-white p-4 dark:border-slate-800 dark:bg-slate-900";
 const btn =
   "min-h-9 rounded-lg bg-slate-900 px-3 text-sm font-semibold text-white disabled:opacity-40 dark:bg-slate-100 dark:text-slate-900";
@@ -57,6 +70,8 @@ function AdminPage() {
   const [rels, setRels] = useState<Rel[]>([]);
   const [url, setUrl] = useState("");
   const [draft, setDraft] = useState({ name: "", list_url: "", link_pattern: "" });
+  const [pending, setPending] = useState<PendingQ[]>([]);
+  const [replies, setReplies] = useState<Record<string, string>>({});
 
   const call = useCallback(
     async (action: string, extra: Record<string, unknown> = {}) => {
@@ -97,7 +112,18 @@ function AdminPage() {
     setDocs((d.data ?? []) as Doc[]);
     setDocCount(d.count ?? 0);
     setRels(((r.data ?? []) as Rel[]).map((x) => ({ ...x, confidence: Number(x.confidence) })));
-  }, []);
+    try {
+      const res = await fetch("/api/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-admin-password": pw },
+        body: JSON.stringify({ action: "pending" }),
+      });
+      const data = (await res.json()) as { items?: PendingQ[] };
+      setPending(data.items ?? []);
+    } catch {
+      setPending([]);
+    }
+  }, [pw]);
 
   useEffect(() => {
     try {
@@ -251,6 +277,46 @@ function AdminPage() {
               {busy === "ingest" ? "Đang nạp…" : "Nạp 1 URL"}
             </button>
           </div>
+        </section>
+
+        <section className={box}>
+          <h2 className="mb-1 text-lg font-semibold">Câu hỏi chờ xử lý ({pending.length})</h2>
+          <p className="mb-3 text-xs text-slate-500">
+            Câu bot chưa trả lời được trong 30 ngày qua. Cách xử lý: nạp thêm nguồn có câu trả lời (ô “Nạp 1 URL”), rồi
+            trả lời trực tiếp. Câu hỏi từ Telegram sẽ nhận tin nhắn; sinh viên đã đăng nhập thấy câu trả lời trên web.
+          </p>
+          {pending.length === 0 && <p className="text-sm text-slate-500">Không có câu hỏi nào đang chờ.</p>}
+          <ul className="space-y-2">
+            {pending.map((q) => (
+              <li key={q.id} className="rounded-lg border border-slate-200 p-2.5 text-sm dark:border-slate-800">
+                <p className="font-medium">{q.question}</p>
+                <p className="text-xs text-slate-500">
+                  {new Date(q.created_at).toLocaleString("vi-VN")} · {STATUS_LABEL[q.status] ?? q.status} · khóa{" "}
+                  {q.profile?.khoa ?? "?"} · {q.profile?.channel === "telegram" ? "Telegram" : q.profile?.email ? "web (đã đăng nhập)" : "web (ẩn danh)"}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <textarea
+                    className={`${field} min-h-16 flex-1 py-1.5`}
+                    placeholder="Câu trả lời (ghi kèm link nguồn chính thống)"
+                    value={replies[q.id] ?? ""}
+                    onChange={(e) => setReplies((r) => ({ ...r, [q.id]: e.target.value }))}
+                  />
+                  <div className="flex flex-col gap-1.5">
+                    <button
+                      className={btn}
+                      disabled={busy !== null || (replies[q.id] ?? "").trim().length < 2}
+                      onClick={() => void run("reply", { logId: q.id, reply: replies[q.id] })}
+                    >
+                      Gửi trả lời
+                    </button>
+                    <button className={btn} disabled={busy !== null} onClick={() => void run("dismiss", { logId: q.id })}>
+                      Bỏ qua
+                    </button>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
         </section>
 
         <section className={box}>
