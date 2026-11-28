@@ -14,6 +14,8 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 
 export interface PdfResult {
   text: string | null;
+  /** File name from Content-Disposition, when the server sends one (e.g. Google Drive). */
+  title?: string;
   /** Why no text was returned (shown on the admin page). */
   error?: string;
 }
@@ -30,6 +32,24 @@ export async function fetchPdfText(url: string): Promise<PdfResult> {
     return { text: null, error: `Không tải được PDF: ${e instanceof Error ? e.message : String(e)}` };
   }
   if (!res.ok) return { text: null, error: `Máy chủ trả về HTTP ${res.status} khi tải PDF` };
+  const type = res.headers.get("content-type") ?? "";
+  if (type.includes("text/html")) {
+    return {
+      text: null,
+      error:
+        "Link trả về trang web chứ không phải file PDF. Với Google Drive: bật chia sẻ 'Bất kỳ ai có đường liên kết' và dùng file nhỏ hơn 25 MB.",
+    };
+  }
+  const disposition = res.headers.get("content-disposition") ?? "";
+  const nameMatch = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(disposition);
+  let title: string | undefined;
+  if (nameMatch) {
+    try {
+      title = decodeURIComponent(nameMatch[1] ?? nameMatch[2] ?? "").replace(/\.pdf$/i, "").trim() || undefined;
+    } catch {
+      title = (nameMatch[2] ?? "").replace(/\.pdf$/i, "").trim() || undefined;
+    }
+  }
   if (Number(res.headers.get("content-length") ?? 0) > MAX_PDF_BYTES) {
     return { text: null, error: "PDF lớn hơn 25 MB" };
   }
@@ -55,7 +75,7 @@ export async function fetchPdfText(url: string): Promise<PdfResult> {
       .replace(/\n{3,}/g, "\n\n")
       .trim();
     if (text.length < 80) return { text: null, error: "PDF không có lớp chữ (có thể là ảnh scan, cần OCR)" };
-    return { text: text.slice(0, MAX_CHARS) };
+    return title ? { text: text.slice(0, MAX_CHARS), title } : { text: text.slice(0, MAX_CHARS) };
   } catch (e) {
     console.error("pdf extract failed", url, e);
     return { text: null, error: `Thư viện đọc PDF lỗi: ${e instanceof Error ? e.message : String(e)}` };

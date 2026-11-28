@@ -45,3 +45,17 @@ describe("bestPassage", () => {
     expect(out.length).toBeLessThanOrEqual(1100);
   });
 });
+
+import { driveDownloadUrl } from "../extract";
+
+describe("google drive links", () => {
+  it("turns view links into direct downloads", () => {
+    expect(driveDownloadUrl("https://drive.google.com/file/d/1EOFcWznTNobeRN_BEQhC0P-WwqvW6R1y/view")).toBe(
+      "https://drive.google.com/uc?export=download&id=1EOFcWznTNobeRN_BEQhC0P-WwqvW6R1y",
+    );
+    expect(driveDownloadUrl("https://drive.google.com/open?id=1EOFcWznTNobeRN_BEQhC0P")).toBe(
+      "https://drive.google.com/uc?export=download&id=1EOFcWznTNobeRN_BEQhC0P",
+    );
+    expect(driveDownloadUrl("https://hcmus.edu.vn/a.pdf")).toBeNull();
+  });
+});

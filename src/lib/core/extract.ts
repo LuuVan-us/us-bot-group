@@ -183,3 +183,14 @@ export function extractPaginationLinks(html: string, listUrl: string, maxPages =
   for (const [url, page] of [...found].sort((a, b) => a[1] - b[1])) if (!byPage.has(page)) byPage.set(page, url);
   return [...byPage.values()].slice(0, maxPages);
 }
+
+/**
+ * Google Drive "view" links open a viewer page, not the file. Return the direct
+ * download URL for a shared file, or null when the URL is not a Drive file link.
+ */
+export function driveDownloadUrl(url: string): string | null {
+  const m =
+    /drive\.google\.com\/file\/d\/([\w-]{10,})/i.exec(url) ??
+    /drive\.google\.com\/(?:open|uc)\?(?:[^#]*&)?id=([\w-]{10,})/i.exec(url);
+  return m ? `https://drive.google.com/uc?export=download&id=${m[1]}` : null;
+}

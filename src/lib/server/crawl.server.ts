@@ -2,7 +2,7 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
   extractArticleLinks, extractMainText, extractPaginationLinks, extractPdfLinks, extractPostedAt,
-  extractSitemapLinks, extractTitle, isPdfUrl, pdfTitleFromUrl, sha256,
+  driveDownloadUrl, extractSitemapLinks, extractTitle, isPdfUrl, pdfTitleFromUrl, sha256,
 } from "@/lib/core/extract";
 import { detectSupersession, findAmendmentKeyword, type DocFacts } from "@/lib/core/supersession";
 import { annotateDocument, type DocAnnotation } from "./ai.server";
@@ -60,9 +60,11 @@ const FALLBACK: DocAnnotation = {
 
 /** Read a page (HTML) or a PDF URL into title, text and its attachment links. */
 async function readSource(url: string) {
-  if (isPdfUrl(url)) {
-    const pdf = await fetchPdfText(url);
-    return { html: "", title: pdfTitleFromUrl(url), text: pdf.text ?? "", pdfs: [] as string[], isPdf: true, error: pdf.error };
+  const drive = driveDownloadUrl(url);
+  if (isPdfUrl(url) || drive) {
+    const pdf = await fetchPdfText(drive ?? url);
+    const title = drive ? (pdf.title ?? "Tài liệu Google Drive") : pdfTitleFromUrl(url);
+    return { html: "", title, text: pdf.text ?? "", pdfs: [] as string[], isPdf: true, error: pdf.error };
   }
   const html = await fetchText(url);
   return {
