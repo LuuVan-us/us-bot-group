@@ -48,10 +48,12 @@ Luồng trả lời (`src/lib/server/ask.server.ts`), mỗi bước hiện ở k
 - Cron gọi `/api/cron/crawl` mỗi 30 phút, mỗi lần quét nguồn lâu chưa quét nhất, nên mỗi nguồn được làm mới khoảng 2 giờ một lần.
 - Trang không đổi (so `sha256`) thì bỏ qua; trang mới hoặc bị sửa thì gắn nhãn lại và tìm quan hệ thay thế.
 - Quét lịch sự: User-Agent ghi rõ dự án, nghỉ 1,5 giây giữa các request, tối đa 5–15 trang mới mỗi lần.
+- **Đọc cả file PDF đính kèm** (quy chế, sổ tay, hướng dẫn): tối đa 2 file mỗi trang, chỉ tải lại khi trang gốc thay đổi. Khi trả lời, hệ thống chọn đoạn trong PDF khớp nhất với câu hỏi.
+- **Quét sâu** (trang admin) đọc thêm trang 2–4 của danh sách thông báo, dùng một lần khi khởi tạo dữ liệu.
 
 ## Thêm một nguồn mới
 
-Vào `/admin` → **Thêm nguồn**: nhập tên, URL trang danh sách thông báo và (tùy chọn) mẫu link dạng regex, ví dụ `/tin-tuc/d/`. Trang dựng bằng JavaScript (như web CTSV) thì dùng **Nạp 1 URL**.
+Vào `/admin` → **Thêm nguồn**: nhập tên, URL trang danh sách thông báo và (tùy chọn) mẫu link dạng regex, ví dụ `/tin-tuc/d/`. Trang dựng bằng JavaScript (như web CTSV) thì dùng **Nạp 1 URL**; ô này nhận cả link file PDF.
 
 ## Đánh giá
 

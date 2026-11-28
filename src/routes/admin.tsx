@@ -208,13 +208,21 @@ function AdminPage() {
                         onChange={() => void run("save_source", { source: { ...s, enabled: !s.enabled } })}
                       />
                     </td>
-                    <td className="py-1.5 text-right">
+                    <td className="space-x-1.5 whitespace-nowrap py-1.5 text-right">
                       <button
                         className={btn}
                         disabled={busy !== null}
                         onClick={() => void run("crawl", { sourceId: s.id })}
                       >
                         Quét ngay
+                      </button>
+                      <button
+                        className={btn}
+                        disabled={busy !== null}
+                        title="Đọc cả trang 2–4 của danh sách, tối đa 12 tài liệu mới. Dùng khi khởi tạo dữ liệu."
+                        onClick={() => void run("deep_crawl", { sourceId: s.id })}
+                      >
+                        {busy === "deep_crawl" ? "Đang quét sâu…" : "Quét sâu"}
                       </button>
                     </td>
                   </tr>
@@ -238,7 +246,7 @@ function AdminPage() {
             </button>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
-            <input className={`${field} min-w-64 flex-1`} placeholder="Nạp 1 URL thông báo (khi trang danh sách khó đọc)" value={url} onChange={(e) => setUrl(e.target.value)} />
+            <input className={`${field} min-w-64 flex-1`} placeholder="Nạp 1 URL thông báo hoặc file PDF (quy chế, sổ tay…)" value={url} onChange={(e) => setUrl(e.target.value)} />
             <button className={btn} disabled={busy !== null || !url} onClick={() => void run("ingest", { url })}>
               {busy === "ingest" ? "Đang nạp…" : "Nạp 1 URL"}
             </button>

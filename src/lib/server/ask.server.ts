@@ -5,7 +5,7 @@ import type { ChecklistView, CitationView } from "@/lib/core/format";
 import { checkGuard } from "@/lib/core/guard";
 import { buildTsQuery, expandAbbreviations } from "@/lib/core/normalize";
 import { matchesProfile, type Profile } from "@/lib/core/profile";
-import { isRelevant } from "@/lib/core/relevance";
+import { bestPassage, isRelevant } from "@/lib/core/relevance";
 import { resolveVersions, type Relation } from "@/lib/core/resolve";
 import { generateGroundedAnswer, type AnswerSource } from "./ai.server";
 
@@ -197,7 +197,8 @@ export async function askQuestion(question: string, profile: Profile): Promise<A
     posted_at: r.doc.posted_at,
     unit: r.doc.unit,
     superseded: r.superseded,
-    content: r.doc.content,
+    // Long documents (regulation PDFs): send the passages that match the question.
+    content: bestPassage(r.doc.content, expanded),
   }));
   let answer: string;
   try {

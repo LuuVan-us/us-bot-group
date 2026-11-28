@@ -129,3 +129,57 @@ export function extractPostedAt(html: string, mainText: string): string | null {
   if (meta?.[1]) return meta[1];
   return parseVietnameseDate(mainText.slice(0, 800)) ?? parseVietnameseDate(mainText);
 }
+
+/** True when a URL points at a PDF file. */
+export function isPdfUrl(url: string): boolean {
+  return /\.pdf(?:[?#].*)?$/i.test(url);
+}
+
+/** Readable title from a PDF URL: "quy-che-dao-tao_2024.pdf" → "quy che dao tao 2024". */
+export function pdfTitleFromUrl(url: string): string {
+  let name = url.split(/[?#]/)[0]?.split("/").pop() ?? url;
+  try {
+    name = decodeURIComponent(name);
+  } catch {
+    /* keep raw */
+  }
+  return name.replace(/\.pdf$/i, "").replace(/[-_+]+/g, " ").replace(/\s+/g, " ").trim() || url;
+}
+
+const PAGE_PARAM = /[?&](?:page|paged|p|trang|start)=(\d+)|\/page\/(\d+)|\/trang-(\d+)|[-/]p(\d+)(?:\.html?)?$/i;
+
+/**
+ * Next listing pages (page 2, 3, …) linked from a listing page, same host only,
+ * ordered by page number. Used by the one-off "deep crawl" when seeding data.
+ */
+export function extractPaginationLinks(html: string, listUrl: string, maxPages = 3): string[] {
+  let host: string;
+  try {
+    host = new URL(listUrl).host;
+  } catch {
+    return [];
+  }
+  const found = new Map<string, number>();
+  for (const m of html.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    const url = resolveUrl(decodeEntities(m[1] ?? ""), listUrl);
+    if (!url || url === listUrl) continue;
+    try {
+      if (new URL(url).host !== host) continue;
+    } catch {
+      continue;
+    }
+    const text = stripTags(m[2] ?? "").trim().toLowerCase();
+    const p = PAGE_PARAM.exec(url);
+    const fromUrl = p ? Number(p[1] ?? p[2] ?? p[3] ?? p[4]) : NaN;
+    const fromText = /^\d{1,3}$/.test(text) ? Number(text) : NaN;
+    const isNext = /^(›|»|>|next|sau|trang sau|tiếp|tiếp theo)$/.test(text);
+    let page = Number.isFinite(fromUrl) ? fromUrl : fromText;
+    if (!Number.isFinite(page) && isNext && p) page = 2;
+    if (!Number.isFinite(page) || page < 2 || page > maxPages + 1) continue;
+    if (!p && !Number.isFinite(fromText)) continue;
+    if (!found.has(url)) found.set(url, page);
+  }
+  const byPage = new Map<number, string>();
+  for (const [url, page] of [...found].sort((a, b) => a[1] - b[1])) if (!byPage.has(page)) byPage.set(page, url);
+  return [...byPage.values()].slice(0, maxPages);
+}

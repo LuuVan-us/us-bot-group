@@ -38,6 +38,12 @@ export const Route = createFileRoute("/api/admin")({
               const radar = await runRadar();
               return Response.json({ reports, radar });
             }
+            case "deep_crawl": {
+              if (!body.sourceId) return Response.json({ error: "Thiếu sourceId" }, { status: 400 });
+              const { crawlAll } = await import("@/lib/server/crawl.server");
+              const reports = await crawlAll({ sourceId: body.sourceId, limit: 1, maxNew: 12, pages: 4 });
+              return Response.json({ reports });
+            }
             case "ingest": {
               if (!body.url || !/^https?:\/\//.test(body.url)) {
                 return Response.json({ error: "URL không hợp lệ" }, { status: 400 });

@@ -1,14 +1,17 @@
 /** Crawler: listing → detail pages → AI annotation → supersession → upsert. */
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
-  extractArticleLinks, extractMainText, extractPdfLinks, extractPostedAt, extractSitemapLinks,
-  extractTitle, sha256,
+  extractArticleLinks, extractMainText, extractPaginationLinks, extractPdfLinks, extractPostedAt,
+  extractSitemapLinks, extractTitle, isPdfUrl, pdfTitleFromUrl, sha256,
 } from "@/lib/core/extract";
 import { detectSupersession, findAmendmentKeyword, type DocFacts } from "@/lib/core/supersession";
 import { annotateDocument, type DocAnnotation } from "./ai.server";
+import { fetchPdfText } from "./pdf.server";
 
 const USER_AGENT = "US-BOT student project";
 const DELAY_MS = 1500;
+/** PDF attachments read per page (each can be a long regulation). */
+const MAX_PDFS_PER_PAGE = 2;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export interface SourceRow {
@@ -53,19 +56,37 @@ const FALLBACK: DocAnnotation = {
   is_amendment: false, steps: [], office: null, summary: "",
 };
 
-/** Fetch, parse, annotate and store one detail page. */
-export async function ingestPage(url: string, source: SourceRow | null): Promise<IngestResult> {
+/** Read a page (HTML) or a PDF URL into title, text and its attachment links. */
+async function readSource(url: string) {
+  if (isPdfUrl(url)) {
+    const text = (await fetchPdfText(url)) ?? "";
+    return { html: "", title: pdfTitleFromUrl(url), text, pdfs: [] as string[], isPdf: true };
+  }
   const html = await fetchText(url);
-  const title = extractTitle(html);
-  const text = extractMainText(html);
-  const pdfs = extractPdfLinks(html, url);
-  if (text.length < 150 && pdfs.length === 0) return { status: "skipped", url, title, relations: 0 };
+  return { html, title: extractTitle(html), text: extractMainText(html), pdfs: extractPdfLinks(html, url), isPdf: false };
+}
 
-  const content = [text, ...pdfs.map((p) => `Tệp đính kèm: ${p}`)].join("\n");
-  const hash = await sha256(content);
+/**
+ * Fetch, parse, annotate and store one detail page (or a PDF URL).
+ * The change hash covers the page text and attachment links, so attachments are only
+ * downloaded again when the page itself changed.
+ */
+export async function ingestPage(url: string, source: SourceRow | null): Promise<IngestResult> {
+  const { html, title, text, pdfs, isPdf } = await readSource(url);
+  if (text.length < (isPdf ? 80 : 150) && pdfs.length === 0) return { status: "skipped", url, title, relations: 0 };
+
+  const base = [text, ...pdfs.map((p) => `Tệp đính kèm: ${p}`)].join("\n");
+  const hash = await sha256(base);
   const { data: existing } = await supabaseAdmin
     .from("documents").select("id, content_hash").eq("url", url).maybeSingle();
   if (existing?.content_hash === hash) return { status: "unchanged", url, title, relations: 0, docId: existing.id };
+
+  let content = base;
+  for (const pdfUrl of pdfs.slice(0, MAX_PDFS_PER_PAGE)) {
+    await sleep(DELAY_MS);
+    const pdfText = await fetchPdfText(pdfUrl);
+    if (pdfText) content += `\n\n--- Nội dung tệp đính kèm (${pdfUrl}) ---\n${pdfText}`;
+  }
 
   const postedAt = extractPostedAt(html, text);
   let ann = FALLBACK;
@@ -124,8 +145,11 @@ async function linkSupersession(doc: DocFacts): Promise<number> {
   return found.length;
 }
 
-/** Crawl one source: new links first (bounded), then re-check a few known ones for changes. */
-export async function crawlSource(source: SourceRow, maxNew = 15, recheck = 3): Promise<CrawlReport> {
+/**
+ * Crawl one source: new links first (bounded), then re-check a few known ones for changes.
+ * `pages` > 1 also follows the listing's pagination (deep crawl, used when seeding data).
+ */
+export async function crawlSource(source: SourceRow, maxNew = 15, recheck = 3, pages = 1): Promise<CrawlReport> {
   const report: CrawlReport = { source: source.name, fetched: 0, new: 0, changed: 0, relations: 0, skipped: 0 };
   try {
     const listing = await fetchText(source.list_url);
@@ -133,9 +157,22 @@ export async function crawlSource(source: SourceRow, maxNew = 15, recheck = 3): 
     const links = isXml
       ? extractSitemapLinks(listing, source.link_pattern)
       : extractArticleLinks(listing, source.list_url, source.link_pattern);
-    const urls = links.map((l) => l.url).slice(0, 60);
-    const { data: known } = await supabaseAdmin.from("documents").select("url").in("url", urls);
-    const knownSet = new Set((known ?? []).map((k) => k.url));
+    if (!isXml && pages > 1) {
+      for (const pageUrl of extractPaginationLinks(listing, source.list_url, pages - 1)) {
+        await sleep(DELAY_MS);
+        try {
+          links.push(...extractArticleLinks(await fetchText(pageUrl), pageUrl, source.link_pattern));
+        } catch (e) {
+          console.error("listing page failed", pageUrl, e);
+        }
+      }
+    }
+    const urls = [...new Set(links.map((l) => l.url))].slice(0, 60 * pages);
+    const knownSet = new Set<string>();
+    for (let i = 0; i < urls.length; i += 50) {
+      const { data: known } = await supabaseAdmin.from("documents").select("url").in("url", urls.slice(i, i + 50));
+      for (const k of known ?? []) knownSet.add(k.url);
+    }
     const queue = [
       ...urls.filter((u) => !knownSet.has(u)).slice(0, maxNew),
       ...urls.filter((u) => knownSet.has(u)).slice(0, recheck),
@@ -162,7 +199,9 @@ export async function crawlSource(source: SourceRow, maxNew = 15, recheck = 3): 
 }
 
 /** Crawl enabled sources (optionally only the stalest `limit`). */
-export async function crawlAll(opts: { limit?: number; maxNew?: number; sourceId?: string } = {}): Promise<CrawlReport[]> {
+export async function crawlAll(
+  opts: { limit?: number; maxNew?: number; sourceId?: string; pages?: number } = {},
+): Promise<CrawlReport[]> {
   let q = supabaseAdmin
     .from("sources").select("id, name, unit, list_url, base_url, link_pattern").eq("enabled", true)
     .order("last_crawled_at", { ascending: true, nullsFirst: true });
@@ -170,6 +209,6 @@ export async function crawlAll(opts: { limit?: number; maxNew?: number; sourceId
   if (opts.limit) q = q.limit(opts.limit);
   const { data: sources } = await q;
   const reports: CrawlReport[] = [];
-  for (const s of sources ?? []) reports.push(await crawlSource(s, opts.maxNew ?? 15));
+  for (const s of sources ?? []) reports.push(await crawlSource(s, opts.maxNew ?? 15, 3, opts.pages ?? 1));
   return reports;
 }
