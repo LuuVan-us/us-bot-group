@@ -126,9 +126,9 @@ export async function ingestPage(url: string, source: SourceRow | null): Promise
     office: ann.office,
     summary: ann.summary,
   };
-  const { data: saved, error } = await supabaseAdmin
+  const { data: saved, error: saveError } = await supabaseAdmin
     .from("documents").upsert(row, { onConflict: "url" }).select("id").single();
-  if (error || !saved) throw new Error(`Lưu tài liệu thất bại: ${error?.message}`);
+  if (saveError || !saved) throw new Error(`Lưu tài liệu thất bại: ${saveError?.message}`);
 
   const relations = await linkSupersession({ ...row, id: saved.id });
   return { status: existing ? "changed" : "new", url, title, relations, docId: saved.id };
