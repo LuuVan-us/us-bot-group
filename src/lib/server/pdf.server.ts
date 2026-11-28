@@ -1,9 +1,9 @@
 /** Text extraction from PDF attachments (regulations, handbooks) with unpdf. */
 
 const USER_AGENT = "US-BOT student project";
-const MAX_PDF_BYTES = 8_000_000;
-const MAX_CHARS = 60_000;
-const TIMEOUT_MS = 20_000;
+const MAX_PDF_BYTES = 25_000_000;
+const MAX_CHARS = 250_000;
+const TIMEOUT_MS = 45_000;
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return Promise.race([
