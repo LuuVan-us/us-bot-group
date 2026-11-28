@@ -10,33 +10,128 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdminRouteImport } from './routes/admin'
+import { Route as ApiAdminRouteImport } from './routes/api/admin'
+import { Route as ApiAskRouteImport } from './routes/api/ask'
+import { Route as ApiMyQuestionsRouteImport } from './routes/api/my-questions'
+import { Route as ApiRadarRouteImport } from './routes/api/radar'
+import { Route as ApiTelegramRouteImport } from './routes/api/telegram'
+import { Route as ApiCronCrawlRouteImport } from './routes/api/cron/crawl'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAdminRoute = ApiAdminRouteImport.update({
+  id: '/api/admin',
+  path: '/api/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAskRoute = ApiAskRouteImport.update({
+  id: '/api/ask',
+  path: '/api/ask',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMyQuestionsRoute = ApiMyQuestionsRouteImport.update({
+  id: '/api/my-questions',
+  path: '/api/my-questions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiRadarRoute = ApiRadarRouteImport.update({
+  id: '/api/radar',
+  path: '/api/radar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTelegramRoute = ApiTelegramRouteImport.update({
+  id: '/api/telegram',
+  path: '/api/telegram',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCronCrawlRoute = ApiCronCrawlRouteImport.update({
+  id: '/api/cron/crawl',
+  path: '/api/cron/crawl',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
+  '/api/admin': typeof ApiAdminRoute
+  '/api/ask': typeof ApiAskRoute
+  '/api/my-questions': typeof ApiMyQuestionsRoute
+  '/api/radar': typeof ApiRadarRoute
+  '/api/telegram': typeof ApiTelegramRoute
+  '/api/cron/crawl': typeof ApiCronCrawlRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
+  '/api/admin': typeof ApiAdminRoute
+  '/api/ask': typeof ApiAskRoute
+  '/api/my-questions': typeof ApiMyQuestionsRoute
+  '/api/radar': typeof ApiRadarRoute
+  '/api/telegram': typeof ApiTelegramRoute
+  '/api/cron/crawl': typeof ApiCronCrawlRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
+  '/api/admin': typeof ApiAdminRoute
+  '/api/ask': typeof ApiAskRoute
+  '/api/my-questions': typeof ApiMyQuestionsRoute
+  '/api/radar': typeof ApiRadarRoute
+  '/api/telegram': typeof ApiTelegramRoute
+  '/api/cron/crawl': typeof ApiCronCrawlRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/admin'
+    | '/api/admin'
+    | '/api/ask'
+    | '/api/my-questions'
+    | '/api/radar'
+    | '/api/telegram'
+    | '/api/cron/crawl'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/admin'
+    | '/api/admin'
+    | '/api/ask'
+    | '/api/my-questions'
+    | '/api/radar'
+    | '/api/telegram'
+    | '/api/cron/crawl'
+  id:
+    | '__root__'
+    | '/'
+    | '/admin'
+    | '/api/admin'
+    | '/api/ask'
+    | '/api/my-questions'
+    | '/api/radar'
+    | '/api/telegram'
+    | '/api/cron/crawl'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdminRoute: typeof AdminRoute
+  ApiAdminRoute: typeof ApiAdminRoute
+  ApiAskRoute: typeof ApiAskRoute
+  ApiMyQuestionsRoute: typeof ApiMyQuestionsRoute
+  ApiRadarRoute: typeof ApiRadarRoute
+  ApiTelegramRoute: typeof ApiTelegramRoute
+  ApiCronCrawlRoute: typeof ApiCronCrawlRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +143,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin': {
+      id: '/api/admin'
+      path: '/api/admin'
+      fullPath: '/api/admin'
+      preLoaderRoute: typeof ApiAdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/ask': {
+      id: '/api/ask'
+      path: '/api/ask'
+      fullPath: '/api/ask'
+      preLoaderRoute: typeof ApiAskRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/my-questions': {
+      id: '/api/my-questions'
+      path: '/api/my-questions'
+      fullPath: '/api/my-questions'
+      preLoaderRoute: typeof ApiMyQuestionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/radar': {
+      id: '/api/radar'
+      path: '/api/radar'
+      fullPath: '/api/radar'
+      preLoaderRoute: typeof ApiRadarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/telegram': {
+      id: '/api/telegram'
+      path: '/api/telegram'
+      fullPath: '/api/telegram'
+      preLoaderRoute: typeof ApiTelegramRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cron/crawl': {
+      id: '/api/cron/crawl'
+      path: '/api/cron/crawl'
+      fullPath: '/api/cron/crawl'
+      preLoaderRoute: typeof ApiCronCrawlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdminRoute: AdminRoute,
+  ApiAdminRoute: ApiAdminRoute,
+  ApiAskRoute: ApiAskRoute,
+  ApiMyQuestionsRoute: ApiMyQuestionsRoute,
+  ApiRadarRoute: ApiRadarRoute,
+  ApiTelegramRoute: ApiTelegramRoute,
+  ApiCronCrawlRoute: ApiCronCrawlRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
