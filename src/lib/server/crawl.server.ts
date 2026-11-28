@@ -49,6 +49,8 @@ export interface IngestResult {
   title?: string;
   relations: number;
   docId?: string;
+  /** Why a page was skipped. */
+  reason?: string;
 }
 
 const FALLBACK: DocAnnotation = {
@@ -59,11 +61,14 @@ const FALLBACK: DocAnnotation = {
 /** Read a page (HTML) or a PDF URL into title, text and its attachment links. */
 async function readSource(url: string) {
   if (isPdfUrl(url)) {
-    const text = (await fetchPdfText(url)) ?? "";
-    return { html: "", title: pdfTitleFromUrl(url), text, pdfs: [] as string[], isPdf: true };
+    const pdf = await fetchPdfText(url);
+    return { html: "", title: pdfTitleFromUrl(url), text: pdf.text ?? "", pdfs: [] as string[], isPdf: true, error: pdf.error };
   }
   const html = await fetchText(url);
-  return { html, title: extractTitle(html), text: extractMainText(html), pdfs: extractPdfLinks(html, url), isPdf: false };
+  return {
+    html, title: extractTitle(html), text: extractMainText(html), pdfs: extractPdfLinks(html, url), isPdf: false,
+    error: undefined as string | undefined,
+  };
 }
 
 /**
@@ -72,8 +77,10 @@ async function readSource(url: string) {
  * downloaded again when the page itself changed.
  */
 export async function ingestPage(url: string, source: SourceRow | null): Promise<IngestResult> {
-  const { html, title, text, pdfs, isPdf } = await readSource(url);
-  if (text.length < (isPdf ? 80 : 150) && pdfs.length === 0) return { status: "skipped", url, title, relations: 0 };
+  const { html, title, text, pdfs, isPdf, error } = await readSource(url);
+  if (text.length < (isPdf ? 80 : 150) && pdfs.length === 0) {
+    return { status: "skipped", url, title, relations: 0, reason: error ?? "Trang quá ngắn, không có nội dung" };
+  }
 
   const base = [text, ...pdfs.map((p) => `Tệp đính kèm: ${p}`)].join("\n");
   const hash = await sha256(base);
@@ -84,7 +91,7 @@ export async function ingestPage(url: string, source: SourceRow | null): Promise
   let content = base;
   for (const pdfUrl of pdfs.slice(0, MAX_PDFS_PER_PAGE)) {
     await sleep(DELAY_MS);
-    const pdfText = await fetchPdfText(pdfUrl);
+    const { text: pdfText } = await fetchPdfText(pdfUrl);
     if (pdfText) content += `\n\n--- Nội dung tệp đính kèm (${pdfUrl}) ---\n${pdfText}`;
   }
 
