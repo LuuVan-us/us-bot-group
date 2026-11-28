@@ -5,7 +5,7 @@ import type { ChecklistView, CitationView } from "@/lib/core/format";
 import { checkGuard } from "@/lib/core/guard";
 import { buildTsQuery, expandAbbreviations } from "@/lib/core/normalize";
 import { matchesProfile, type Profile } from "@/lib/core/profile";
-import { bestPassage, isRelevant } from "@/lib/core/relevance";
+import { answerSaysNotFound, bestPassage, isRelevant } from "@/lib/core/relevance";
 import { resolveVersions, type Relation } from "@/lib/core/resolve";
 import { generateGroundedAnswer, type AnswerSource } from "./ai.server";
 
@@ -209,6 +209,11 @@ export async function askQuestion(question: string, profile: Profile): Promise<A
     const s = primary.doc.summary || primary.doc.content.slice(0, 400);
     answer = `Theo “${primary.doc.title}” (${formatVnDate(primary.doc.posted_at)}) [1]: ${s}`;
     trace.push({ step: "Sinh câu trả lời", detail: "AI lỗi → trả về tóm tắt nguồn" });
+  }
+
+  if (answerSaysNotFound(answer)) {
+    trace.push({ step: "Kiểm tra câu trả lời", detail: "Nguồn tìm được không chứa thông tin cần hỏi → không hiện nguồn" });
+    return done({ status: "not_found", answer: NOT_FOUND, ...empty });
   }
 
   const citations: CitationView[] = resolved.map((r, i) => ({

@@ -49,3 +49,17 @@ describe("format", () => {
     expect(msg).toContain("Thay thế thông báo ngày 03/11/2026");
   });
 });
+
+import { answerSaysNotFound, hasPhraseMatch } from "../relevance";
+
+describe("relevance gates", () => {
+  it("needs a matching phrase for multi-word questions", () => {
+    expect(hasPhraseMatch("thư viện trường ở đâu", "Thông báo thu học phí sinh viên năm học")).toBe(false);
+    expect(hasPhraseMatch("thư viện trường ở đâu", "Thư viện mở cửa từ 7 giờ")).toBe(true);
+    expect(isRelevant("thư viện trường ở đâu", "Sinh viên thư ký thông báo viện nghiên cứu")).toBe(false);
+  });
+  it("detects answers that say nothing was found", () => {
+    expect(answerSaysNotFound("Hiện tại, thông tin về thư viện chưa tìm thấy trong nguồn.")).toBe(true);
+    expect(answerSaysNotFound("Hạn đóng học phí là 05/12/2026 [1].")).toBe(false);
+  });
+});

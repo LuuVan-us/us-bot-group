@@ -36,7 +36,7 @@ const STOPWORDS = new Set(
   [
     "khi", "nao", "la", "gi", "o", "dau", "cua", "cho", "toi", "minh", "em", "vay", "thi", "va",
     "co", "khong", "the", "nhu", "lam", "sao", "bao", "gio", "can", "duoc", "nhung", "cac", "mot",
-    "ve", "den", "tu", "nay", "do", "ai", "nhe", "a", "oi", "hay", "phai", "muon", "bi", "thu",
+    "ve", "den", "tu", "nay", "do", "ai", "nhe", "a", "oi", "hay", "phai", "muon", "bi", "truong",
   ],
 );
 

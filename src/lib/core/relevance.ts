@@ -11,9 +11,28 @@ export function tokenCoverage(question: string, docText: string): number {
 
 export const MIN_COVERAGE = 0.5;
 
-/** A hit is usable when enough of the question's words appear in it. */
+/** True when some pair of adjacent question words also appears side by side in the document. */
+export function hasPhraseMatch(question: string, docText: string): boolean {
+  const q = searchTokens(question);
+  if (q.length < 2) return true;
+  const words = removeDiacritics(docText.toLowerCase()).match(/[a-z0-9]+/g) ?? [];
+  const pairs = new Set<string>();
+  for (let i = 0; i < words.length - 1; i++) pairs.add(`${words[i]} ${words[i + 1]}`);
+  for (let i = 0; i < q.length - 1; i++) if (pairs.has(`${q[i]} ${q[i + 1]}`)) return true;
+  return false;
+}
+
+/**
+ * A hit is usable when enough of the question's words appear in it and, for multi-word
+ * questions, at least one phrase matches ("thư viện", not "thư" here and "viên" there).
+ */
 export function isRelevant(question: string, docText: string, minCoverage = MIN_COVERAGE): boolean {
-  return tokenCoverage(question, docText) >= minCoverage;
+  return tokenCoverage(question, docText) >= minCoverage && hasPhraseMatch(question, docText);
+}
+
+/** The model answered that the sources do not contain the information. */
+export function answerSaysNotFound(answer: string): boolean {
+  return /(chưa|không) (tìm thấy|có thông tin)/i.test(answer) && !/\[\d+\]/.test(answer);
 }
 
 /**
