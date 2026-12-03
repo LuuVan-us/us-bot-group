@@ -21,6 +21,7 @@ export type Database = {
           id: string
           sent_at: string
         }
+        ComputedFields: never
         Insert: {
           chat_id: number
           doc_id: string
@@ -52,6 +53,7 @@ export type Database = {
           old_doc_id: string
           reason: string
         }
+        ComputedFields: never
         Insert: {
           confidence: number
           created_at?: string
@@ -108,6 +110,7 @@ export type Database = {
           unit: string | null
           url: string
         }
+        ComputedFields: never
         Insert: {
           applies_ct?: string[]
           applies_khoa?: number[]
@@ -121,7 +124,7 @@ export type Database = {
           is_amendment?: boolean
           office?: string | null
           posted_at?: string | null
-          search?: unknown
+          search?: never
           source_id?: string | null
           steps?: Json | null
           summary?: string | null
@@ -143,7 +146,7 @@ export type Database = {
           is_amendment?: boolean
           office?: string | null
           posted_at?: string | null
-          search?: unknown
+          search?: never
           source_id?: string | null
           steps?: Json | null
           summary?: string | null
@@ -167,6 +170,7 @@ export type Database = {
           locked_until: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           locked_until: string
           name: string
@@ -188,6 +192,7 @@ export type Database = {
           question: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           answer?: string | null
           cited_doc_ids?: string[]
@@ -222,6 +227,7 @@ export type Database = {
           name: string
           unit: string
         }
+        ComputedFields: never
         Insert: {
           base_url: string
           created_at?: string
@@ -253,6 +259,7 @@ export type Database = {
           khoa: number | null
           telegram_chat_id: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           ct?: string | null
