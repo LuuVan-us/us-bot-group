@@ -4,6 +4,8 @@
 
 US BOT trả lời câu hỏi về học vụ, thủ tục và dịch vụ của Trường ĐH Khoa học Tự nhiên (ĐHQG-HCM) **chỉ từ trang web chính thống mà hệ thống tự quét**, luôn kèm trích dẫn và ngày đăng. Phạm vi thử nghiệm: sinh viên Khoa CNTT.
 
+> Thành viên mới: đọc [docs/HUONG-DAN-TINH-NANG.md](docs/HUONG-DAN-TINH-NANG.md) để hiểu từng nút, từng luồng hoạt động và file code tương ứng.
+
 ## Vấn đề
 
 Thông báo học vụ nằm rải rác ở nhiều trang (Phòng Đào tạo, Khoa, Khảo thí, CTSV) và **thường bị điều chỉnh**: dời lịch, gia hạn, hủy lớp. Sinh viên đọc nhầm bản cũ là lỡ hạn. Chatbot thông thường (kể cả ChatGPT có tìm kiếm web) không biết thông báo nào đã bị thay thế, và không bao giờ tự báo trước.
