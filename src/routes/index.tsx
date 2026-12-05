@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-
+import DocumentSearchModule from "@/components/DocumentSearchModule";
 import { supabase } from "@/integrations/supabase/client";
 import { countdownText } from "@/lib/core/format";
 import { formatVnDate } from "@/lib/core/dates";
@@ -411,7 +411,9 @@ function ChatPage() {
           Quản trị
         </Link>
       </header>
-
+      <div className="mx-auto max-w-7xl px-4">
+        <DocumentSearchModule />
+      </div>
       <main className="mx-auto grid max-w-7xl gap-4 px-4 pb-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <section className="flex h-[78vh] min-h-[520px] flex-col rounded-xl border border-slate-300 bg-white dark:border-slate-800 dark:bg-slate-900">
           <div ref={logRef} className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
